@@ -14,23 +14,7 @@ import argparse
 import math
 from collections import defaultdict
 
-# =============================================================================
 # ConvNeXt-GAPGMP: Fused Global Average + Global Max Pooling Baseline
-# =============================================================================
-# Motivation:
-#   Pure GAP averages all spatial activations. This causes temporal sparsity:
-#   brief events (<2-3s in a 10s clip) get diluted by silent frames and their
-#   signal nearly vanishes. Rare, brief classes (small-engine, chainsaw,
-#   rock-drill, hoe-ram) all suffer sub-0.21 AUPRC from this effect.
-#
-#   GMP takes the *peak* activation at each channel over the spatial grid.
-#   Brief events — regardless of how short — produce a local peak that
-#   survives max-reduction completely intact.
-#
-#   Fusion: concat([GAP, GMP]) doubles the feature dim fed to the MLP,
-#   giving it both the average energy signature and the peak-event evidence.
-# =============================================================================
-
 
 class DropPath(nn.Module):
     """Stochastic Depth for ConvNeXt blocks."""
@@ -47,7 +31,6 @@ class DropPath(nn.Module):
         random_tensor.floor_()
         output = x.div(keep_prob) * random_tensor
         return output
-
 
 class SEBlock(nn.Module):
     """Squeeze-and-Excitation block for channel-wise attention."""
@@ -66,10 +49,9 @@ class SEBlock(nn.Module):
         y = self.sigmoid(y).unsqueeze(-1).unsqueeze(-1)
         return x * y
 
-
 class ConvNeXtBlock(nn.Module):
     """A ConvNeXt block for 2D data with SE attention."""
-    def __init__(self, dim, drop_path=0.0, layer_scale_init_value=1e-5):
+    def __init__(self, dim, drop_path=0.0, layer_scale_init_value=1e-6):
         super().__init__()
         self.dwconv = nn.Conv2d(dim, dim, kernel_size=9, padding=4, groups=dim)
         self.norm = nn.LayerNorm(dim, eps=1e-6)
@@ -94,15 +76,14 @@ class ConvNeXtBlock(nn.Module):
         x = shortcut + self.drop_path(x)
         return x
 
-
 class ConvNeXt2D(nn.Module):
     """ConvNeXt backbone for spectrogram/audio features."""
     def __init__(self,
                  input_channels=1,
                  depths=[2, 2, 6, 2],
                  dims=[64, 128, 256, 512],
-                 drop_path_rate=0.2,
-                 layer_scale_init_value=1e-5):
+                 drop_path_rate=0.3,
+                 layer_scale_init_value=1e-6):
         super().__init__()
 
         self.stem = nn.Sequential(
@@ -151,7 +132,6 @@ class ConvNeXt2D(nn.Module):
                 x = self.downsamples[i][1](x)
         return x
 
-
 class GAPGMPPooling(nn.Module):
     """
     Fused Global Average + Global Max Pooling.
@@ -188,7 +168,6 @@ class GAPGMPPooling(nn.Module):
         fused = torch.cat([gap_feat, gmp_feat], dim=1)  # (B, 2C)
         return self.proj(fused)                          # (B, output_dim)
 
-
 class MLPClassifier(nn.Module):
     def __init__(self, input_dim=512, num_classes=23, dropout_rate=0.3):
         super().__init__()
@@ -202,7 +181,6 @@ class MLPClassifier(nn.Module):
 
     def forward(self, x):
         return self.classifier(x)
-
 
 class ConvNeXtTagger(nn.Module):
     """
@@ -223,10 +201,7 @@ class ConvNeXtTagger(nn.Module):
         pooled = self.pool(features)
         return self.mlp(pooled)
 
-
-# =============================================================================
 # Audio Frontend + Dataset (unchanged from ConvNeXt_GAP.py)
-# =============================================================================
 
 class MelSpectrogramTransform:
     def __init__(self, sample_rate=16000, n_fft=1024, hop_length=256,
@@ -252,33 +227,37 @@ class MelSpectrogramTransform:
         normalized = (log_mel_spec - np.mean(log_mel_spec)) / (np.std(log_mel_spec) + self.eps)
         return torch.tensor(normalized).unsqueeze(0).float()
 
-
 class SpecAugment(nn.Module):
-    def __init__(self, time_mask_param=30, freq_mask_param=15):
+    def __init__(self, time_mask_param=30, freq_mask_param=15, num_time_masks=1, num_freq_masks=1):
         super().__init__()
         self.time_mask_param = time_mask_param
         self.freq_mask_param = freq_mask_param
+        self.num_time_masks = num_time_masks
+        self.num_freq_masks = num_freq_masks
 
     def forward(self, x):
         if x.ndim == 3:
             C, F_dim, T_dim = x.shape
-            f = int(np.random.uniform(0, self.freq_mask_param))
-            f0 = int(np.random.uniform(0, F_dim - f))
-            x[:, f0:f0+f, :] = 0
-            t = int(np.random.uniform(0, self.time_mask_param))
-            t0 = int(np.random.uniform(0, T_dim - t))
-            x[:, :, t0:t0+t] = 0
+            for _ in range(self.num_freq_masks):
+                f = int(np.random.uniform(0, self.freq_mask_param))
+                f0 = int(np.random.uniform(0, F_dim - f))
+                x[:, f0:f0+f, :] = 0
+            for _ in range(self.num_time_masks):
+                t = int(np.random.uniform(0, self.time_mask_param))
+                t0 = int(np.random.uniform(0, T_dim - t))
+                x[:, :, t0:t0+t] = 0
         else:
             B, C, F_dim, T_dim = x.shape
             for i in range(B):
-                f = int(np.random.uniform(0, self.freq_mask_param))
-                f0 = int(np.random.uniform(0, F_dim - f))
-                x[i, :, f0:f0+f, :] = 0
-                t = int(np.random.uniform(0, self.time_mask_param))
-                t0 = int(np.random.uniform(0, T_dim - t))
-                x[i, :, :, t0:t0+t] = 0
+                for _ in range(self.num_freq_masks):
+                    f = int(np.random.uniform(0, self.freq_mask_param))
+                    f0 = int(np.random.uniform(0, F_dim - f))
+                    x[i, :, f0:f0+f, :] = 0
+                for _ in range(self.num_time_masks):
+                    t = int(np.random.uniform(0, self.time_mask_param))
+                    t0 = int(np.random.uniform(0, T_dim - t))
+                    x[i, :, :, t0:t0+t] = 0
         return x
-
 
 class EnhancedAudioFrontend(nn.Module):
     def __init__(self, n_mels=128):
@@ -294,7 +273,6 @@ class EnhancedAudioFrontend(nn.Module):
         if training:
             mel = self.spec_augment(mel)
         return mel
-
 
 class SONYCUSTDataset(Dataset):
     def __init__(self, csv_path, audio_dir, split='train', frontend=None, limit_samples=None):
@@ -364,7 +342,6 @@ class SONYCUSTDataset(Dataset):
         labels = np.where(labels > 0, 1.0, 0.0).astype(np.float32)
         return mel, torch.tensor(labels), audio_name
 
-
 class RareClassMixupCollate:
     """Picklable collate fn for Rare-Class Mixup (Windows-safe)."""
     def __init__(self, dataset, p_mixup=0.5, max_len=626):
@@ -391,7 +368,6 @@ class RareClassMixupCollate:
             mels.append(mel); labels.append(label); names.append(name)
         return torch.stack(mels), torch.stack(labels), names
 
-
 def pad_truncate_collate(batch, max_length=626):
     mels, labels, names = [], [], []
     for mel, label, name in batch:
@@ -404,7 +380,6 @@ def pad_truncate_collate(batch, max_length=626):
         labels.append(label)
         names.append(name)
     return torch.stack(mels), torch.stack(labels), names
-
 
 def comprehensive_evaluation(predictions, targets, threshold=0.5):
     aps = []
@@ -429,7 +404,6 @@ def comprehensive_evaluation(predictions, targets, threshold=0.5):
         'F1_micro': f1_micro,
         'F1_macro': f1_macro,
     }
-
 
 class TrainingMonitor:
     def __init__(self):
@@ -465,8 +439,7 @@ class TrainingMonitor:
         all_grads = torch.cat(grads)
         return all_grads.min().item(), all_grads.max().item()
 
-
-def train_model(model, train_loader, val_loader, device, num_epochs=100,
+def train_model(model, train_loader, val_loader, device, num_epochs=110,
                 save_path='results/best_gapgmp_model.pth',
                 resume=False, checkpoint_path='results/checkpoint_last.pth',
                 metrics_path='results/metrics.json', run_name=None):
@@ -484,7 +457,6 @@ def train_model(model, train_loader, val_loader, device, num_epochs=100,
 
     optimizer = optim.AdamW(model.parameters(), lr=base_lr, weight_decay=1e-4)
 
-    # Schedule: 5-epoch linear warmup -> CosineAnnealingWarmRestarts
     warmup_val = warmup_start_lr / base_lr
     warmup_scheduler = optim.lr_scheduler.LinearLR(
         optimizer, start_factor=warmup_val, end_factor=1.0, total_iters=warmup_epochs
@@ -528,6 +500,7 @@ def train_model(model, train_loader, val_loader, device, num_epochs=100,
 
         for mels, labels, _ in train_bar:
             mels, labels = mels.to(device), labels.to(device).float()
+
             optimizer.zero_grad()
             outputs = model(mels)
             loss = criterion(outputs, labels)
@@ -567,7 +540,6 @@ def train_model(model, train_loader, val_loader, device, num_epochs=100,
         avg_val_loss = val_loss / len(val_loader)
         val_map = metrics['mAP']
 
-        # Train accuracy (micro-F1 at 0.5)
         tr_preds   = 1 / (1 + np.exp(-np.concatenate(train_logits)))
         tr_targets = np.concatenate(train_targets_list)
         train_accuracy = float(f1_score(tr_targets, (tr_preds > 0.5).astype(int), average='micro', zero_division=0))
@@ -582,7 +554,6 @@ def train_model(model, train_loader, val_loader, device, num_epochs=100,
         history['update_ratio'].append(float(np.mean(epoch_update_ratios)))
         history['grad_min'].append(float(np.mean(epoch_grad_mins)))
         history['grad_max'].append(float(np.mean(epoch_grad_maxs)))
-
 
         print(f"  Train Loss: {avg_train_loss:.4f} | Val Loss: {avg_val_loss:.4f}")
         print(f"  mAP: {val_map:.4f} | AUC: {metrics['AUC']:.4f} | F1-macro: {metrics['F1_macro']:.4f}")
@@ -604,9 +575,8 @@ def train_model(model, train_loader, val_loader, device, num_epochs=100,
         }
         torch.save(checkpoint, checkpoint_path)
 
-        run_str = "run" + os.path.basename(save_path).split('run')[-1].split('.')[0] if 'run' in save_path else ""
-        epoch_filename = f"model_{run_str}_epoch_{epoch+1}.pth" if run_str else f"model_epoch_{epoch+1}.pth"
-        torch.save(model.state_dict(), os.path.join(os.path.dirname(save_path), epoch_filename))
+        epoch_fn = os.path.join(os.path.dirname(save_path), f"model_epoch_{epoch+1}.pth")
+        torch.save(model.state_dict(), epoch_fn)
 
         if metrics_path:
             with open(metrics_path, 'w') as f:
@@ -614,30 +584,31 @@ def train_model(model, train_loader, val_loader, device, num_epochs=100,
 
     return history
 
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--dataset_path', type=str, required=True)
-    parser.add_argument('--epochs', type=int, default=150)
+    parser.add_argument('--epochs', type=int, default=110)
     parser.add_argument('--batch_size', type=int, default=16)
     parser.add_argument('--limit_samples', type=int, default=None)
+    parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--resume', action='store_true')
+    args = parser.parse_args()
+
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
+
     script_dir = os.path.dirname(os.path.abspath(__file__))
     default_results_dir = os.path.join(script_dir, 'results', 'ConvNeXt_GAPGMP')
     os.makedirs(default_results_dir, exist_ok=True)
 
-    existing_runs = [f for f in os.listdir(default_results_dir) if f.startswith('metrics_run') and f.endswith('.json')]
-    run_nums = [int(f.replace('metrics_run', '').replace('.json', '')) for f in existing_runs if f.replace('metrics_run', '').replace('.json', '').isdigit()]
-    run_id = max(run_nums) + 1 if run_nums else 1
-    print(f"Starting GAPGMP Run #{run_id}")
+    metrics_path = os.path.join(default_results_dir, f'ConvNeXt-GAPGMP{args.seed}.json')
+    checkpoint_path = os.path.join(default_results_dir, f'checkpoint_seed{args.seed}.pth')
+    save_path = os.path.join(default_results_dir, f'best_model_seed{args.seed}.pth')
 
-    parser.add_argument('--metrics_path', type=str, default=os.path.join(default_results_dir, f'metrics_run{run_id}.json'))
-    parser.add_argument('--resume', action='store_true')
-    parser.add_argument('--checkpoint_path', type=str, default=os.path.join(default_results_dir, f'checkpoint_run{run_id}.pth'))
-    parser.add_argument('--save_path', type=str, default=os.path.join(default_results_dir, f'best_model_run{run_id}.pth'))
-    args = parser.parse_args()
+    print(f"Starting GAPGMP Run with Seed {args.seed}")
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    print(f"Using device: {device}")
+    print(f"Using device: {device} | Seed: {args.seed}")
 
     csv_path = os.path.join(args.dataset_path, 'annotations.csv')
     frontend = EnhancedAudioFrontend(n_mels=128)
@@ -677,18 +648,17 @@ def main():
     history = train_model(
         model, train_loader, val_loader, device,
         num_epochs=args.epochs, resume=args.resume,
-        checkpoint_path=args.checkpoint_path,
-        save_path=args.save_path,
-        metrics_path=args.metrics_path,
-        run_name="ConvNeXt-GAPGMP"
+        checkpoint_path=checkpoint_path,
+        save_path=save_path,
+        metrics_path=metrics_path,
+        run_name=f"ConvNeXt-GAPGMP-{args.seed}"
     )
 
-    with open(args.metrics_path, 'w') as f:
+    with open(metrics_path, 'w') as f:
         json.dump(history, f, indent=4)
 
     best_mAP = max(history['val_mAP']) if history['val_mAP'] else 0.0
     print(f"\nTraining Complete. Best mAP: {best_mAP:.4f}")
-
 
 if __name__ == '__main__':
     main()

@@ -137,7 +137,6 @@ for fine_idx, coarse_idx in FINE_TO_COARSE.items():
         COARSE_TO_FINE[coarse_idx] = []
     COARSE_TO_FINE[coarse_idx].append(fine_idx)
 
-
 def aggregate_to_coarse(fine_array):
     """Aggregate fine-level predictions/labels to coarse level using max."""
     n_samples = fine_array.shape[0]
@@ -145,7 +144,6 @@ def aggregate_to_coarse(fine_array):
     for coarse_idx, fine_indices in COARSE_TO_FINE.items():
         coarse_array[:, coarse_idx] = fine_array[:, fine_indices].max(axis=1)
     return coarse_array
-
 
 def compute_auprc(targets, predictions, label_names, level_name="Fine"):
     """
@@ -195,7 +193,6 @@ def compute_auprc(targets, predictions, label_names, level_name="Fine"):
         'n_classes_total': n_classes,
         'per_class': per_class
     }
-
 
 def run_evaluation(dataset_path, weights_path, split='validate', batch_size=16, output_name='official_evaluation.json', calibrate=False, thresholds_path=None):
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -428,7 +425,6 @@ def run_evaluation(dataset_path, weights_path, split='validate', batch_size=16, 
     print(f"\nEvaluation Results saved to: {results_path}")
 
     return results
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Official SONYC-UST Evaluation")

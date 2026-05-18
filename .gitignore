@@ -1,0 +1,53 @@
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Checkpoints and Results
+# results/ folder is now being tracked because it was stripped of excess epochs
+# Ignore massive resume checkpoints, but allow best_model.pth
+*checkpoint*.pth
+
+# Datasets
+datasets/
+data/
+*.wav
+*.mp3
+*.flac
+*.json
+# Whitelist our specific JSON outputs
+!*test.json
+!*42.json
+
+# IDEs
+.idea/
+.vscode/
+*.swp

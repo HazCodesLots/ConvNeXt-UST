@@ -1,0 +1,210 @@
+{
+    "model_path": "results\\ConvNeXt_SplitBand_GMP\\best_model_seed42.pth",
+    "model_type": "ConvNeXt_SplitBand_GMP",
+    "split": "test",
+    "n_samples": 664,
+    "fine_level": {
+        "level": "Fine (23 classes)",
+        "macro_AUPRC": 0.2952,
+        "micro_AUPRC": 0.5668,
+        "macro_AUC_ROC": 0.7513,
+        "n_classes_evaluated": 23,
+        "n_classes_total": 23,
+        "per_class": {
+            "1-1_small-sounding-engine": {
+                "AUPRC": 0.2789,
+                "n_positive": 86,
+                "prevalence": 0.1295
+            },
+            "1-2_medium-sounding-engine": {
+                "AUPRC": 0.6544,
+                "n_positive": 296,
+                "prevalence": 0.4458
+            },
+            "1-3_large-sounding-engine": {
+                "AUPRC": 0.6459,
+                "n_positive": 264,
+                "prevalence": 0.3976
+            },
+            "2-1_rock-drill": {
+                "AUPRC": 0.1769,
+                "n_positive": 15,
+                "prevalence": 0.0226
+            },
+            "2-2_jackhammer": {
+                "AUPRC": 0.1863,
+                "n_positive": 36,
+                "prevalence": 0.0542
+            },
+            "2-3_hoe-ram": {
+                "AUPRC": 0.1645,
+                "n_positive": 7,
+                "prevalence": 0.0105
+            },
+            "2-4_pile-driver": {
+                "AUPRC": 0.0555,
+                "n_positive": 10,
+                "prevalence": 0.0151
+            },
+            "3-1_non-machinery-impact": {
+                "AUPRC": 0.6285,
+                "n_positive": 270,
+                "prevalence": 0.4066
+            },
+            "4-1_chainsaw": {
+                "AUPRC": 0.1133,
+                "n_positive": 9,
+                "prevalence": 0.0136
+            },
+            "4-2_small-medium-rotating-saw": {
+                "AUPRC": 0.1709,
+                "n_positive": 10,
+                "prevalence": 0.0151
+            },
+            "4-3_large-rotating-saw": {
+                "AUPRC": 0.0457,
+                "n_positive": 5,
+                "prevalence": 0.0075
+            },
+            "5-1_car-horn": {
+                "AUPRC": 0.5719,
+                "n_positive": 126,
+                "prevalence": 0.1898
+            },
+            "5-2_car-alarm": {
+                "AUPRC": 0.0521,
+                "n_positive": 13,
+                "prevalence": 0.0196
+            },
+            "5-3_siren": {
+                "AUPRC": 0.541,
+                "n_positive": 41,
+                "prevalence": 0.0617
+            },
+            "5-4_reverse-beeper": {
+                "AUPRC": 0.2693,
+                "n_positive": 25,
+                "prevalence": 0.0377
+            },
+            "6-1_stationary-music": {
+                "AUPRC": 0.4849,
+                "n_positive": 51,
+                "prevalence": 0.0768
+            },
+            "6-2_mobile-music": {
+                "AUPRC": 0.1214,
+                "n_positive": 19,
+                "prevalence": 0.0286
+            },
+            "6-3_ice-cream-truck": {
+                "AUPRC": 0.0886,
+                "n_positive": 8,
+                "prevalence": 0.012
+            },
+            "7-1_person-or-small-group-talking": {
+                "AUPRC": 0.7931,
+                "n_positive": 295,
+                "prevalence": 0.4443
+            },
+            "7-2_person-or-small-group-shouting": {
+                "AUPRC": 0.3177,
+                "n_positive": 68,
+                "prevalence": 0.1024
+            },
+            "7-3_large-crowd": {
+                "AUPRC": 0.0934,
+                "n_positive": 31,
+                "prevalence": 0.0467
+            },
+            "7-4_amplified-speech": {
+                "AUPRC": 0.0221,
+                "n_positive": 9,
+                "prevalence": 0.0136
+            },
+            "8-1_dog-barking-whining": {
+                "AUPRC": 0.3131,
+                "n_positive": 41,
+                "prevalence": 0.0617
+            }
+        }
+    },
+    "coarse_level": {
+        "level": "Coarse (8 classes)",
+        "macro_AUPRC": 0.5069,
+        "micro_AUPRC": 0.6947,
+        "macro_AUC_ROC": 0.7558,
+        "n_classes_evaluated": 8,
+        "n_classes_total": 8,
+        "per_class": {
+            "1_engine": {
+                "AUPRC": 0.7968,
+                "n_positive": 389,
+                "prevalence": 0.5858
+            },
+            "2_machinery-impact": {
+                "AUPRC": 0.2124,
+                "n_positive": 52,
+                "prevalence": 0.0783
+            },
+            "3_non-machinery-impact": {
+                "AUPRC": 0.6285,
+                "n_positive": 270,
+                "prevalence": 0.4066
+            },
+            "4_powered-saw": {
+                "AUPRC": 0.1929,
+                "n_positive": 19,
+                "prevalence": 0.0286
+            },
+            "5_alert-signal": {
+                "AUPRC": 0.628,
+                "n_positive": 168,
+                "prevalence": 0.253
+            },
+            "6_music": {
+                "AUPRC": 0.4758,
+                "n_positive": 60,
+                "prevalence": 0.0904
+            },
+            "7_human-voice": {
+                "AUPRC": 0.8078,
+                "n_positive": 308,
+                "prevalence": 0.4639
+            },
+            "8_dog": {
+                "AUPRC": 0.3131,
+                "n_positive": 41,
+                "prevalence": 0.0617
+            }
+        }
+    },
+    "additional": {
+        "macro_F1": 0.3254,
+        "micro_F1": 0.506,
+        "thresholds": {
+            "1-1_small-sounding-engine": 0.4,
+            "1-2_medium-sounding-engine": 0.4,
+            "1-3_large-sounding-engine": 0.35,
+            "2-1_rock-drill": 0.25,
+            "2-2_jackhammer": 0.1,
+            "2-3_hoe-ram": 0.7,
+            "2-4_pile-driver": 0.3,
+            "3-1_non-machinery-impact": 0.15,
+            "4-1_chainsaw": 0.1,
+            "4-2_small-medium-rotating-saw": 0.3,
+            "4-3_large-rotating-saw": 0.05,
+            "5-1_car-horn": 0.3,
+            "5-2_car-alarm": 0.05,
+            "5-3_siren": 0.55,
+            "5-4_reverse-beeper": 0.45,
+            "6-1_stationary-music": 0.5,
+            "6-2_mobile-music": 0.2,
+            "6-3_ice-cream-truck": 0.05,
+            "7-1_person-or-small-group-talking": 0.4,
+            "7-2_person-or-small-group-shouting": 0.25,
+            "7-3_large-crowd": 0.05,
+            "7-4_amplified-speech": 0.05,
+            "8-1_dog-barking-whining": 0.2
+        }
+    }
+}

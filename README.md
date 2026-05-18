@@ -31,18 +31,21 @@ A ConvNeXt-based deep learning architecture for multi-label audio classification
 - Rare-class Mixup enabled to improve robustness on infrequent classes.
 
 
-## Evaluation
-| Model                     | Fine Macro-AUPRC | Fine Micro-AUPRC | Fine Macro-AUC | Coarse Macro-AUPRC | Coarse Micro-AUPRC | Coarse Macro-AUC |
-| ------------------------- | ---------------- | ---------------- | -------------- | ------------------ | ------------------ | ---------------- |
-| ConvNeXt_GAP              | 0.2928           | 0.5379           | 0.7204         | 0.5123             | 0.6650             | 0.7416           |
-| ConvNeXt_GAPGMP           | 0.2821           | 0.5572           | 0.7425         | 0.4865             | 0.6816             | 0.7517           |
-| ConvNeXt_SplitBand_GAPGMP | 0.3246           | 0.5877           | 0.7641         | 0.5366             | 0.7078             | 0.7735           |
+## Evaluation (SONYC-UST Test Split)
+| Model | Fine Macro-AUPRC | Fine Micro-AUPRC | Coarse Macro-AUPRC | Coarse Micro-AUPRC |
+| ------------------------- | ---------------- | ---------------- | ------------------ | ------------------ |
+| ConvNeXt_GAP (Baseline)   | 0.2940           | 0.5376           | 0.5119             | 0.6698             |
+| ConvNeXt_GMP              | 0.2811           | 0.5270           | 0.4957             | 0.6480             |
+| ConvNeXt_GAPGMP           | 0.2768           | 0.5269           | 0.4909             | 0.6540             |
+| ConvNeXt_SplitBand_GAP    | 0.2994           | 0.5854           | 0.5110             | 0.7102             |
+| ConvNeXt_SplitBand_GMP    | 0.2952           | 0.5668           | 0.5069             | 0.6947             |
+| **ConvNeXt_SplitBand_GAPGMP** | **0.3105**   | **0.5985**       | **0.5287**         | **0.7184**         |
 
 ## Architecture Variants
-| Parameter / Setting   | ConvNeXt_GAP                | ConvNeXt_GAPGMP                                 | ConvNeXt_SplitBand_GAPGMP                          |
-| --------------------- | --------------------------- | ----------------------------------------------- | -------------------------------------------------- |
-| Pooling               | Global Average Pooling only | GAP + GMP fused                                 | GAP + GMP low-band and high-band separately        |
-| Frequency splitting   | None                        | None                                            | Splits feature map at mid-frequency before pooling |
-| Pooled feature dim    | 512                         | 512 + 512 → projected to 512                    | 512×4 → projected to 512                           |
-| Pool projection       | None                        | Linear(1024 → 512) + LayerNorm + GELU + Dropout | Linear(2048 → 512) + LayerNorm + GELU + Dropout    |
-| Classifier            | 512 → 256 → 23              | 512 → 256 → 23                                  | 512 → 256 → 23                                     |
+| Parameter / Setting   | Baseline (GAP/GMP) | Dual-Pooling (GAPGMP) | SplitBand Dual-Pooling |
+| --------------------- | ------------------- | --------------------- | ---------------------- |
+| Pooling               | GAP or GMP          | GAP + GMP fused       | GAP + GMP low/high-band independently |
+| Frequency splitting   | None                | None                  | Splits feature map at mid-frequency |
+| Pooled feature dim    | 512                 | 1024                  | 2048 |
+| Pool projection       | None                | Linear(1024 → 512)    | Linear(2048 → 512) |
+| Classifier            | 512 → 256 → 23      | 512 → 256 → 23        | 512 → 256 → 23 |

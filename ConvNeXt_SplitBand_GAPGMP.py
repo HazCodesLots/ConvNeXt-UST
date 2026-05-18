@@ -13,27 +13,7 @@ from tqdm import tqdm
 import argparse
 from collections import defaultdict
 
-# =============================================================================
 # ConvNeXt-SplitBand: Separate Low- and High-Frequency Band Pooling
-# =============================================================================
-# Motivation:
-#   The Pure GAP baseline shows consistent low-frequency dominance: F0 (the
-#   lowest mel band) achieves the highest activation in every sample. This is
-#   acoustically expected for urban sounds (engines/machinery dominate 50–500Hz)
-#   but it means the model underweights high-frequency discriminative content
-#   (1–8kHz) that separates subcategories: chainsaw buzz, car-horn harmonics,
-#   siren sweeps, dog barking formants.
-#
-#   Fix: after the backbone produces (B, 512, F, T), split the frequency
-#   dimension at the midpoint and pool each half independently with both
-#   GAP and GMP. The MLP then sees:
-#       [GAP_low | GMP_low | GAP_high | GMP_high]  ->  4 * 512 = 2048-D
-#   projected down to 512-D before the classifier.
-#
-#   This explicitly forces the model to read high-frequency content even when
-#   low-frequency activations are much larger in absolute magnitude.
-# =============================================================================
-
 
 class DropPath(nn.Module):
     def __init__(self, drop_prob=0.):
@@ -48,7 +28,6 @@ class DropPath(nn.Module):
         random_tensor = keep_prob + torch.rand(shape, dtype=x.dtype, device=x.device)
         random_tensor.floor_()
         return x.div(keep_prob) * random_tensor
-
 
 class SEBlock(nn.Module):
     def __init__(self, dim, reduction=16):
@@ -66,9 +45,8 @@ class SEBlock(nn.Module):
         y = self.sigmoid(y).unsqueeze(-1).unsqueeze(-1)
         return x * y
 
-
 class ConvNeXtBlock(nn.Module):
-    def __init__(self, dim, drop_path=0.0, layer_scale_init_value=1e-5):
+    def __init__(self, dim, drop_path=0.0, layer_scale_init_value=1e-6):
         super().__init__()
         self.dwconv = nn.Conv2d(dim, dim, kernel_size=9, padding=4, groups=dim)
         self.norm = nn.LayerNorm(dim, eps=1e-6)
@@ -93,10 +71,9 @@ class ConvNeXtBlock(nn.Module):
         x = shortcut + self.drop_path(x)
         return x
 
-
 class ConvNeXt2D(nn.Module):
     def __init__(self, input_channels=1, depths=[2, 2, 6, 2], dims=[64, 128, 256, 512],
-                 drop_path_rate=0.2, layer_scale_init_value=1e-5):
+                 drop_path_rate=0.3, layer_scale_init_value=1e-6):
         super().__init__()
         self.stem = nn.Sequential(
             nn.Conv2d(input_channels, dims[0], kernel_size=2, stride=2),
@@ -141,7 +118,6 @@ class ConvNeXt2D(nn.Module):
                 x = self.downsamples[i][1](x)
         return x
 
-
 class SplitBandPooling(nn.Module):
     """
     Split the frequency dimension of the backbone feature map at the midpoint
@@ -167,7 +143,7 @@ class SplitBandPooling(nn.Module):
         super().__init__()
         self.gap = nn.AdaptiveAvgPool2d(1)
         self.gmp = nn.AdaptiveMaxPool2d(1)
-        # 4 streams × input_dim -> output_dim
+
         self.proj = nn.Sequential(
             nn.Linear(input_dim * 4, output_dim),
             nn.LayerNorm(output_dim),
@@ -191,7 +167,6 @@ class SplitBandPooling(nn.Module):
         fused = torch.cat([gap_low, gmp_low, gap_high, gmp_high], dim=1)  # (B, 4C)
         return self.proj(fused)  # (B, output_dim)
 
-
 class MLPClassifier(nn.Module):
     def __init__(self, input_dim=512, num_classes=23, dropout_rate=0.3):
         super().__init__()
@@ -205,7 +180,6 @@ class MLPClassifier(nn.Module):
 
     def forward(self, x):
         return self.classifier(x)
-
 
 class ConvNeXtTagger(nn.Module):
     """
@@ -226,10 +200,7 @@ class ConvNeXtTagger(nn.Module):
         pooled = self.pool(features)
         return self.mlp(pooled)
 
-
-# =============================================================================
 # Audio Frontend + Dataset (identical to ConvNeXt_GAP.py)
-# =============================================================================
 
 class MelSpectrogramTransform:
     def __init__(self, sample_rate=16000, n_fft=1024, hop_length=256,
@@ -255,33 +226,37 @@ class MelSpectrogramTransform:
         normalized = (log_mel_spec - np.mean(log_mel_spec)) / (np.std(log_mel_spec) + self.eps)
         return torch.tensor(normalized).unsqueeze(0).float()
 
-
 class SpecAugment(nn.Module):
-    def __init__(self, time_mask_param=30, freq_mask_param=15):
+    def __init__(self, time_mask_param=30, freq_mask_param=15, num_time_masks=1, num_freq_masks=1):
         super().__init__()
         self.time_mask_param = time_mask_param
         self.freq_mask_param = freq_mask_param
+        self.num_time_masks = num_time_masks
+        self.num_freq_masks = num_freq_masks
 
     def forward(self, x):
         if x.ndim == 3:
             C, F_dim, T_dim = x.shape
-            f = int(np.random.uniform(0, self.freq_mask_param))
-            f0 = int(np.random.uniform(0, F_dim - f))
-            x[:, f0:f0+f, :] = 0
-            t = int(np.random.uniform(0, self.time_mask_param))
-            t0 = int(np.random.uniform(0, T_dim - t))
-            x[:, :, t0:t0+t] = 0
+            for _ in range(self.num_freq_masks):
+                f = int(np.random.uniform(0, self.freq_mask_param))
+                f0 = int(np.random.uniform(0, F_dim - f))
+                x[:, f0:f0+f, :] = 0
+            for _ in range(self.num_time_masks):
+                t = int(np.random.uniform(0, self.time_mask_param))
+                t0 = int(np.random.uniform(0, T_dim - t))
+                x[:, :, t0:t0+t] = 0
         else:
             B, C, F_dim, T_dim = x.shape
             for i in range(B):
-                f = int(np.random.uniform(0, self.freq_mask_param))
-                f0 = int(np.random.uniform(0, F_dim - f))
-                x[i, :, f0:f0+f, :] = 0
-                t = int(np.random.uniform(0, self.time_mask_param))
-                t0 = int(np.random.uniform(0, T_dim - t))
-                x[i, :, :, t0:t0+t] = 0
+                for _ in range(self.num_freq_masks):
+                    f = int(np.random.uniform(0, self.freq_mask_param))
+                    f0 = int(np.random.uniform(0, F_dim - f))
+                    x[i, :, f0:f0+f, :] = 0
+                for _ in range(self.num_time_masks):
+                    t = int(np.random.uniform(0, self.time_mask_param))
+                    t0 = int(np.random.uniform(0, T_dim - t))
+                    x[i, :, :, t0:t0+t] = 0
         return x
-
 
 class EnhancedAudioFrontend(nn.Module):
     def __init__(self, n_mels=128):
@@ -297,7 +272,6 @@ class EnhancedAudioFrontend(nn.Module):
         if training:
             mel = self.spec_augment(mel)
         return mel
-
 
 class SONYCUSTDataset(Dataset):
     def __init__(self, csv_path, audio_dir, split='train', frontend=None, limit_samples=None):
@@ -334,11 +308,9 @@ class SONYCUSTDataset(Dataset):
                     self.file_map[f] = os.path.join(root, f)
         print(f"Index built with {len(self.file_map)} unique audio files.")
 
-        # Precompute rare class mapping for Mixup
         if split == 'train':
             labels = self.df[self.label_cols].values
             prevalence = labels.mean(axis=0)
-            # Threshold for rare: < 5% prevalence
             self.rare_classes = np.where(prevalence < 0.05)[0]
             self.rare_class_indices = {c: np.where(labels[:, c] > 0.5)[0] for c in self.rare_classes}
             print(f"Rare classes identified for Mixup: {len(self.rare_classes)} / 23")
@@ -349,7 +321,6 @@ class SONYCUSTDataset(Dataset):
         pos_counts = binary_labels.sum(axis=0)
         neg_counts = len(binary_labels) - pos_counts
         pos_weights = neg_counts / pos_counts
-        # Exact champion clipping (5.0) from the 0.33 run
         return torch.tensor(np.clip(pos_weights, None, 5.0), dtype=torch.float32)
 
     def __len__(self):
@@ -377,7 +348,6 @@ def pad_truncate_collate(batch, max_length=626):
         mels.append(mel); labels.append(label); names.append(name)
     return torch.stack(mels), torch.stack(labels), names
 
-
 def comprehensive_evaluation(predictions, targets, threshold=0.5):
     aps = [average_precision_score(targets[:, i], predictions[:, i])
            for i in range(targets.shape[1]) if targets[:, i].sum() > 0]
@@ -391,7 +361,6 @@ def comprehensive_evaluation(predictions, targets, threshold=0.5):
         'F1_micro': f1_score(targets, binary_preds, average='micro', zero_division=0),
         'F1_macro': f1_score(targets, binary_preds, average='macro', zero_division=0),
     }
-
 
 class TrainingMonitor:
     def compute_gradient_norm(self, model):
@@ -411,8 +380,7 @@ class TrainingMonitor:
         all_grads = torch.cat(grads)
         return all_grads.min().item(), all_grads.max().item()
 
-
-def train_model(model, train_loader, val_loader, device, num_epochs=150,
+def train_model(model, train_loader, val_loader, device, num_epochs=110,
                 save_path='results/best_splitband_model.pth',
                 resume=False, checkpoint_path='results/checkpoint_last.pth',
                 metrics_path='results/metrics.json', run_name=None):
@@ -425,8 +393,6 @@ def train_model(model, train_loader, val_loader, device, num_epochs=150,
     base_lr = 1e-4
     optimizer = optim.AdamW(model.parameters(), lr=base_lr, weight_decay=1e-4)
 
-    # Schedule: 5-epoch linear warmup -> CosineAnnealingWarmRestarts
-    # Champion Truth: The 0.33 run used restarts and peaked VERY early (Epoch 15).
     warmup_val = 1e-6 / base_lr
     warmup_scheduler = optim.lr_scheduler.LinearLR(
         optimizer, start_factor=warmup_val, end_factor=1.0, total_iters=warmup_epochs
@@ -469,6 +435,7 @@ def train_model(model, train_loader, val_loader, device, num_epochs=150,
 
         for mels, labels, _ in train_bar:
             mels, labels = mels.to(device), labels.to(device).float()
+
             optimizer.zero_grad()
             loss = criterion(model(mels), labels)
             loss.backward()
@@ -527,9 +494,8 @@ def train_model(model, train_loader, val_loader, device, num_epochs=150,
             'history': history,
         }, checkpoint_path)
 
-        run_str = "run" + os.path.basename(save_path).split('run')[-1].split('.')[0] if 'run' in save_path else ""
-        epoch_fn = f"model_{run_str}_epoch_{epoch+1}.pth" if run_str else f"model_epoch_{epoch+1}.pth"
-        torch.save(model.state_dict(), os.path.join(os.path.dirname(save_path), epoch_fn))
+        epoch_fn = os.path.join(os.path.dirname(save_path), f"model_epoch_{epoch+1}.pth")
+        torch.save(model.state_dict(), epoch_fn)
 
         if metrics_path:
             with open(metrics_path, 'w') as f:
@@ -537,37 +503,31 @@ def train_model(model, train_loader, val_loader, device, num_epochs=150,
 
     return history
 
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--dataset_path', type=str, required=True)
-    parser.add_argument('--epochs', type=int, default=150)
+    parser.add_argument('--epochs', type=int, default=110)
     parser.add_argument('--batch_size', type=int, default=16)
     parser.add_argument('--limit_samples', type=int, default=None)
+    parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--resume', action='store_true')
+    args = parser.parse_args()
+
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
 
     script_dir = os.path.dirname(os.path.abspath(__file__))
-    # Isolated directory to prevent collision with other SplitBand variants
     default_results_dir = os.path.join(script_dir, 'results', 'ConvNeXt_SplitBand_GAPGMP')
     os.makedirs(default_results_dir, exist_ok=True)
 
-    existing_runs = [f for f in os.listdir(default_results_dir)
-                     if f.startswith('metrics_run') and f.endswith('.json')]
-    run_nums = [int(f.replace('metrics_run', '').replace('.json', ''))
-                for f in existing_runs if f.replace('metrics_run', '').replace('.json', '').isdigit()]
-    run_id = max(run_nums) + 1 if run_nums else 1
-    print(f"Starting SplitBand Run #{run_id}")
+    metrics_path = os.path.join(default_results_dir, f'ConvNeXt-SB-GAPGMP{args.seed}.json')
+    checkpoint_path = os.path.join(default_results_dir, f'checkpoint_seed{args.seed}.pth')
+    save_path = os.path.join(default_results_dir, f'best_model_seed{args.seed}.pth')
 
-    parser.add_argument('--metrics_path', type=str,
-                        default=os.path.join(default_results_dir, f'metrics_run{run_id}.json'))
-    parser.add_argument('--resume', action='store_true')
-    parser.add_argument('--checkpoint_path', type=str,
-                        default=os.path.join(default_results_dir, f'checkpoint_run{run_id}.pth'))
-    parser.add_argument('--save_path', type=str,
-                        default=os.path.join(default_results_dir, f'best_model_run{run_id}.pth'))
-    args = parser.parse_args()
+    print(f"Starting SplitBand GAPGMP Run with Seed {args.seed}")
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-    print(f"Using device: {device}")
+    print(f"Using device: {device} | Seed: {args.seed}")
 
     csv_path = os.path.join(args.dataset_path, 'annotations.csv')
     frontend = EnhancedAudioFrontend(n_mels=128)
@@ -589,7 +549,7 @@ def main():
         'drop_path_rate': 0.2,
         'layer_scale_init_value': 1e-6
     }
-    # 4 streams (gap_low, gmp_low, gap_high, gmp_high) -> proj to 512
+
     pooling_params = {
         'input_dim': 512,
         'output_dim': 512,
@@ -613,18 +573,17 @@ def main():
     history = train_model(
         model, train_loader, val_loader, device,
         num_epochs=args.epochs, resume=args.resume,
-        checkpoint_path=args.checkpoint_path,
-        save_path=args.save_path,
-        metrics_path=args.metrics_path,
-        run_name="ConvNeXt-SplitBand"
+        checkpoint_path=checkpoint_path,
+        save_path=save_path,
+        metrics_path=metrics_path,
+        run_name=f"ConvNeXt-SB-GAPGMP-{args.seed}"
     )
 
-    with open(args.metrics_path, 'w') as f:
+    with open(metrics_path, 'w') as f:
         json.dump(history, f, indent=4)
 
     best_mAP = max(history['val_mAP']) if history['val_mAP'] else 0.0
     print(f"\nTraining Complete. Best mAP: {best_mAP:.4f}")
-
 
 if __name__ == '__main__':
     main()
